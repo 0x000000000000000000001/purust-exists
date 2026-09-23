@@ -3,7 +3,8 @@ module Test.Main where
 import Prelude
 
 import Effect (Effect)
-import Effect.Console (logShow)
+import Effect.Console (log, logShow)
+import Test.Assert (assert)
 
 import Data.Exists (Exists, mkExists, runExists)
 
@@ -45,4 +46,9 @@ x = runExists runFooF foo
   runFooF (FooF f fStr) = f fStr
 
 main :: Effect Unit
-main = logShow $ head nats
+main = do
+  assert $ head nats == 0
+  assert $ x == 1
+  logShow $ head nats
+  log "Tests passed"
+

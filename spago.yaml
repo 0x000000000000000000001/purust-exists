@@ -1,0 +1,29 @@
+package:
+  name: exists
+  dependencies:
+    - unsafe-coerce
+  test:
+    main: Test.Main
+    dependencies:
+      - assert
+      - console
+      - effect
+      - prelude
+
+workspace:
+  backend:
+    cmd: ../purust/bin/purust
+    args: [--main, Test.Main, --source, output, --out, output/purust_output]
+  packageSet:
+    registry: 77.10.1
+  extraPackages:
+    assert:
+      path: ../purust-assert
+    console:
+      path: ../purust-console
+    effect:
+      path: ../purust-effect
+    prelude:
+      path: ../purust-prelude
+    unsafe-coerce:
+      path: ../purust-unsafe-coerce
