@@ -5,3 +5,9 @@
 /node_modules/
 /output/
 package-lock.json
+
+output/
+.spago/
+.cache/
+.DS_Store
+tmp/

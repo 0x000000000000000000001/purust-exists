@@ -4,32 +4,59 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  test:
+    name: Test (Linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: purust-exists
     steps:
-      - uses: actions/checkout@v2
-
-      - uses: purescript-contrib/setup-purescript@main
+      - name: Checkout purust-exists
+        uses: actions/checkout@v4
         with:
-          purescript: "unstable"
+          path: purust-exists
 
-      - uses: actions/setup-node@v2
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: "14.x"
+          node-version: "24"
 
-      - name: Install dependencies
+      - name: Checkout purust compiler and sibling FFI libraries
+        working-directory: .
         run: |
-          npm install -g bower
-          npm install
-          bower install --production
+          git clone --depth 1 https://github.com/0x000000000000000000001/purust.git purust
+          node purust/tools/fetch-purust-libs.mjs --dest .
 
-      - name: Build source
-        run: npm run-script build
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-cargo-${{ hashFiles('purust/src/Purust/Cargo/Deps.purs', 'purust-*/Cargo.toml', 'purust-*/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
 
-      - name: Run tests
-        run: |
-          bower install
-          npm run-script test --if-present
+      - name: Run test suite
+        env:
+          PURUST_BIN: ${{ github.workspace }}/purust/bin/purust
+          PURUST_JS: "1"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
+        run: ./bin/test

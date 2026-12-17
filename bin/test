@@ -10,43 +10,44 @@ for arg in "$@"; do
   esac
 done
 
-COMPILER_DIR="$(cd ../purust && pwd)"
-SPAGO_BIN="$COMPILER_DIR/node_modules/.bin/spago"
-if [ ! -x "$SPAGO_BIN" ]; then
-  printf 'Missing Spago dependency. Run npm install in %s.\n' "$COMPILER_DIR" >&2
-  exit 1
-fi
-# Prefer the sibling TAST fork; PURS can select another build explicitly.
-if [ -n "${PURS:-}" ]; then
-  PURS_BIN="$(command -v "$PURS")"
-else
-  FORK_BUILDS=("$COMPILER_DIR"/../../purescript/.stack-work/dist/*/*/build/purs/purs)
-  if [ "${#FORK_BUILDS[@]}" = 1 ] && [ -x "${FORK_BUILDS[0]}" ]; then
-    PURS_BIN="${FORK_BUILDS[0]}"
+PURUST_BIN="${PURUST_BIN:-}"
+if [ -z "$PURUST_BIN" ]; then
+  if [ -x "../purust/bin/purust" ]; then
+    PURUST_BIN="$(cd ../purust && pwd)/bin/purust"
+  elif command -v purust >/dev/null 2>&1; then
+    PURUST_BIN="$(command -v purust)"
   else
-    PURS_BIN="$(command -v purs)"
+    echo "error: purust compiler not found (set PURUST_BIN or install purust)" >&2
+    exit 1
   fi
 fi
-export PATH="$(dirname "$PURS_BIN"):$COMPILER_DIR/node_modules/.bin:$PATH"
-if [ "$CLEAN" = 1 ]; then
-  echo "=== Recompiling purust ==="
-  # Run Spago directly with the TAST-enabled compiler first on PATH. `npm run
-  # build` would inject ancestor `node_modules/.bin` directories, and an old
-  # PureScript at the workspace root (or the missing local fork download)
-  # would otherwise win.
-  (cd "$COMPILER_DIR" && "$SPAGO_BIN" build \
-    && "$SPAGO_BIN" bundle --module Main --platform node --outfile bin/purust.js --bundle-type app)
-fi
+COMPILER_DIR="$(cd "$(dirname "$PURUST_BIN")/.." && pwd)"
 
-# Clean this package only. Always regenerate its TAST and Rust output.
+ensure_spago_deps() {
+  if [ "$CLEAN" = 1 ]; then
+    rm -rf .spago .cache
+  fi
+  if [ ! -f spago.lock ] || [ ! -d .spago ]; then
+    local shim
+    shim="$(mktemp -d "${TMPDIR:-/tmp}/purust-purs-shim.XXXXXX")"
+    printf '#!/bin/sh\necho 0.15.17\n' > "$shim/purs"
+    chmod +x "$shim/purs"
+    if [ -x "$COMPILER_DIR/node_modules/.bin/spago" ]; then
+      PATH="$shim:$PATH" "$COMPILER_DIR/node_modules/.bin/spago" fetch
+    elif command -v spago >/dev/null 2>&1; then
+      PATH="$shim:$PATH" spago fetch
+    else
+      PATH="$shim:$PATH" npx --yes spago@0.93.45 fetch
+    fi
+    rm -rf "$shim"
+  fi
+}
+
+ensure_spago_deps
 rm -rf output
-if [ "$CLEAN" = 1 ]; then
-  rm -rf .spago .cache
-fi
 
-echo "=== Building TAST and generating Rust with spago ==="
-"$SPAGO_BIN" build
-node -e 'const fs = require("node:fs"); const m = JSON.parse(fs.readFileSync("output/Test.Main/corefn.json", "utf8")); if (!Array.isArray(m.dataDecls)) { console.error("A TAST-enabled PureScript fork is required; set PURS to its executable."); process.exit(1); }'
+echo "=== Building Rust workspace with purust ==="
+"$PURUST_BIN" --spago-test --main Test.Main --dev --out output/purust_output
 
 echo "=== Compiling Rust FFI and tests ==="
 cargo build --manifest-path output/purust_output/Cargo.toml
